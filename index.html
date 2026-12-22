@@ -3,14 +3,14 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Mini Voxel World</title>
+  <title>Voxel Quest — 10 Stages</title>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
     body {
       overflow: hidden;
       background: #7ec8e3;
       font-family: system-ui, -apple-system, sans-serif;
-      color: #fff;
+      color: #f8fafc;
       user-select: none;
     }
     canvas { display: block; width: 100vw; height: 100vh; }
@@ -18,13 +18,60 @@
       position: fixed;
       top: 14px;
       left: 14px;
-      background: rgba(15, 23, 42, 0.72);
-      padding: 10px 14px;
-      border-radius: 8px;
+      max-width: 340px;
+      background: rgba(15, 23, 42, 0.78);
+      padding: 12px 14px;
+      border-radius: 10px;
       font-size: 13px;
       line-height: 1.45;
       pointer-events: none;
+      border: 1px solid rgba(255, 255, 255, 0.12);
     }
+    #stagePanel {
+      position: fixed;
+      top: 14px;
+      right: 14px;
+      width: 260px;
+      background: rgba(15, 23, 42, 0.82);
+      padding: 12px 14px;
+      border-radius: 10px;
+      font-size: 12.5px;
+      line-height: 1.4;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+    }
+    #stageTitle {
+      font-size: 14px;
+      font-weight: 700;
+      color: #fde047;
+      margin-bottom: 4px;
+    }
+    #stageGoal {
+      margin-bottom: 8px;
+      color: #e2e8f0;
+    }
+    #stageStatus {
+      font-weight: 700;
+      margin-bottom: 8px;
+      color: #86efac;
+    }
+    .stage-buttons {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+    button {
+      background: #2563eb;
+      color: #fff;
+      border: none;
+      border-radius: 6px;
+      padding: 5px 9px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    button:hover { background: #1d4ed8; }
+    button.secondary { background: rgba(255, 255, 255, 0.14); }
+    button.secondary:hover { background: rgba(255, 255, 255, 0.24); }
     #crosshair {
       position: fixed;
       top: 50%;
@@ -37,7 +84,7 @@
     #crosshair::before, #crosshair::after {
       content: "";
       position: absolute;
-      background: rgba(255, 255, 255, 0.9);
+      background: rgba(255, 255, 255, 0.92);
       box-shadow: 0 0 2px #000;
     }
     #crosshair::before { left: 7px; top: 0; width: 2px; height: 16px; }
@@ -49,9 +96,10 @@
       transform: translateX(-50%);
       display: flex;
       gap: 8px;
-      background: rgba(15, 23, 42, 0.75);
+      background: rgba(15, 23, 42, 0.82);
       padding: 8px 10px;
       border-radius: 10px;
+      border: 1px solid rgba(255, 255, 255, 0.12);
     }
     .slot {
       padding: 6px 10px;
@@ -71,9 +119,20 @@
   <canvas id="game"></canvas>
   <div id="crosshair"></div>
   <div id="hud">
-    <strong>Mini Voxel World</strong><br />
+    <strong>Voxel Quest — 10 Stages</strong><br />
     Click screen to lock look • WASD Move • Space Jump<br />
-    Left-Click: Place block • Right-Click / F: Break block • Keys 1-5: Block type
+    Left-Click / E: Place • Right-Click / F: Break • 1-6: Block<br />
+    Press <strong>N</strong> when a stage completes to advance.
+  </div>
+  <div id="stagePanel">
+    <div id="stageTitle">Stage 1 / 10</div>
+    <div id="stageGoal"></div>
+    <div id="stageStatus"></div>
+    <div class="stage-buttons">
+      <button id="prevStageBtn" class="secondary">Prev</button>
+      <button id="nextStageBtn">Next Stage</button>
+      <button id="resetStageBtn" class="secondary">Reset</button>
+    </div>
   </div>
   <div id="hotbar"></div>
 
@@ -85,290 +144,30 @@
       2: { name: "Dirt", color: 0x8d5b33 },
       3: { name: "Stone", color: 0x7a8288 },
       4: { name: "Wood", color: 0xa1662f },
-      5: { name: "Water", color: 0x2b8cbe }
+      5: { name: "Water", color: 0x2b8cbe },
+      6: { name: "Glow", color: 0xfde047 }
     };
 
-    const hotbarEl = document.getElementById("hotbar");
-    let selectedType = 1;
-
-    function renderHotbar() {
-      hotbarEl.innerHTML = "";
-      for (const [key, info] of Object.entries(BLOCK_TYPES)) {
-        const div = document.createElement("div");
-        div.className = "slot" + (Number(key) === selectedType ? " active" : "");
-        div.textContent = `[${key}] ${info.name}`;
-        hotbarEl.appendChild(div);
-      }
-    }
-    renderHotbar();
-
-    const scene = new THREE.Scene();
-    scene.background = new THREE.Color(0x87ceeb);
-    scene.fog = new THREE.Fog(0x87ceeb, 24, 58);
-
-    const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 120);
-    const renderer = new THREE.WebGLRenderer({ canvas: document.getElementById("game"), antialias: true });
-    renderer.setSize(window.innerWidth, window.innerHeight);
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-
-    scene.add(new THREE.HemisphereLight(0xffffff, 0x4a5568, 1.1));
-    const sun = new THREE.DirectionalLight(0xfff8dc, 0.9);
-    sun.position.set(18, 32, 14);
-    scene.add(sun);
-
-    const boxGeo = new THREE.BoxGeometry(1, 1, 1);
-    const materials = {};
-    for (const [id, info] of Object.entries(BLOCK_TYPES)) {
-      materials[id] = new THREE.MeshLambertMaterial({
-        color: info.color,
-        transparent: Number(id) === 5,
-        opacity: Number(id) === 5 ? 0.72 : 1
-      });
-    }
-
-    const world = new Map();
-    const blockMeshes = [];
-
-    function keyOf(x, y, z) {
-      return `${Math.round(x)},${Math.round(y)},${Math.round(z)}`;
-    }
-
-    function addBlock(x, y, z, typeId) {
-      x = Math.round(x); y = Math.round(y); z = Math.round(z);
-      const k = keyOf(x, y, z);
-      if (world.has(k)) return;
-      const mesh = new THREE.Mesh(boxGeo, materials[typeId] || materials[1]);
-      mesh.position.set(x, y, z);
-      mesh.userData = { x, y, z, typeId };
-      scene.add(mesh);
-      world.set(k, mesh);
-      blockMeshes.push(mesh);
-    }
-
-    function removeBlock(x, y, z) {
-      x = Math.round(x); y = Math.round(y); z = Math.round(z);
-      const k = keyOf(x, y, z);
-      const mesh = world.get(k);
-      if (!mesh) return;
-      scene.remove(mesh);
-      world.delete(k);
-      const idx = blockMeshes.indexOf(mesh);
-      if (idx !== -1) blockMeshes.splice(idx, 1);
-    }
-
-    // Generate terrain with hills and a small pond
-    const half = 16;
-    for (let x = -half; x <= half; x++) {
-      for (let z = -half; z <= half; z++) {
-        const h = Math.floor(
-          3 +
-          Math.sin(x * 0.22) * 2.2 +
-          Math.cos(z * 0.22) * 2.2
-        );
-        for (let y = 0; y <= h; y++) {
-          let t = 3;
-          if (y === h) t = 1;
-          else if (y >= h - 2) t = 2;
-          addBlock(x, y, z, t);
-        }
-        for (let wy = h + 1; wy <= 2; wy++) {
-          if (!world.has(keyOf(x, wy, z))) {
-            addBlock(x, wy, z, 5);
-          }
-        }
-      }
-    }
-
-    // Add a couple of trees
-    function makeTree(tx, tz) {
-      let topY = 0;
-      for (let y = 12; y >= 0; y--) {
-        if (world.has(keyOf(tx, y, tz))) { topY = y; break; }
-      }
-      for (let i = 1; i <= 3; i++) addBlock(tx, topY + i, tz, 4);
-      for (let dx = -1; dx <= 1; dx++) {
-        for (let dz = -1; dz <= 1; dz++) {
-          for (let dy = 3; dy <= 4; dy++) {
-            if (!(dx === 0 && dz === 0 && dy === 3)) {
-              addBlock(tx + dx, topY + dy, tz + dz, 1);
-            }
-          }
-        }
-      }
-    }
-    makeTree(-6, -5);
-    makeTree(7, 6);
-
-    // Player physics & controls
-    const player = {
-      pos: new THREE.Vector3(0, 8, 10),
-      vel: new THREE.Vector3(0, 0, 0),
-      yaw: 0,
-      pitch: 0,
-      onGround: false,
-      radius: 0.35,
-      height: 1.65
-    };
-
-    const keys = new Set();
-    window.addEventListener("keydown", (e) => {
-      keys.add(e.code);
-      if (e.key >= "1" && e.key <= "5") {
-        selectedType = Number(e.key);
-        renderHotbar();
-      }
-      if (e.code === "KeyF") breakTargetBlock();
-    });
-    window.addEventListener("keyup", (e) => keys.delete(e.code));
-
-    renderer.domElement.addEventListener("click", () => {
-      if (document.pointerLockElement !== renderer.domElement) {
-        renderer.domElement.requestPointerLock();
-      } else {
-        placeTargetBlock();
-      }
-    });
-
-    renderer.domElement.addEventListener("contextmenu", (e) => {
-      e.preventDefault();
-      breakTargetBlock();
-    });
-
-    window.addEventListener("mousemove", (e) => {
-      if (document.pointerLockElement !== renderer.domElement) return;
-      const sens = 0.0022;
-      player.yaw -= e.movementX * sens;
-      player.pitch -= e.movementY * sens;
-      player.pitch = Math.max(-Math.PI / 2 + 0.02, Math.min(Math.PI / 2 - 0.02, player.pitch));
-    });
-
-    const raycaster = new THREE.Raycaster();
-    raycaster.far = 7;
-
-    function getHit() {
-      raycaster.setFromCamera(new THREE.Vector2(0, 0), camera);
-      const hits = raycaster.intersectObjects(blockMeshes, false);
-      return hits.length > 0 ? hits[0] : null;
-    }
-
-    function breakTargetBlock() {
-      const hit = getHit();
-      if (!hit) return;
-      const { x, y, z } = hit.object.userData;
-      removeBlock(x, y, z);
-    }
-
-    function placeTargetBlock() {
-      const hit = getHit();
-      if (!hit || !hit.face) return;
-      const { x, y, z } = hit.object.userData;
-      const nx = x + Math.round(hit.face.normal.x);
-      const ny = y + Math.round(hit.face.normal.y);
-      const nz = z + Math.round(hit.face.normal.z);
-
-      // Avoid placing inside player body
-      const pxMin = player.pos.x - player.radius;
-      const pxMax = player.pos.x + player.radius;
-      const pzMin = player.pos.z - player.radius;
-      const pzMax = player.pos.z + player.radius;
-      const pyMin = player.pos.y - player.height;
-      const pyMax = player.pos.y + 0.15;
-
-      const overlapsPlayer =
-        nx + 0.5 > pxMin && nx - 0.5 < pxMax &&
-        nz + 0.5 > pzMin && nz - 0.5 < pzMax &&
-        ny + 0.5 > pyMin && ny - 0.5 < pyMax;
-
-      if (!overlapsPlayer) addBlock(nx, ny, nz, selectedType);
-    }
-
-    function collidesAt(cx, cyFeet, cz) {
-      const r = player.radius;
-      const minX = Math.floor(cx - r + 0.5);
-      const maxX = Math.floor(cx + r + 0.5);
-      const minZ = Math.floor(cz - r + 0.5);
-      const maxZ = Math.floor(cz + r + 0.5);
-      const minY = Math.floor(cyFeet + 0.5);
-      const maxY = Math.floor(cyFeet + player.height + 0.5);
-
-      for (let x = minX; x <= maxX; x++) {
-        for (let y = minY; y <= maxY; y++) {
-          for (let z = minZ; z <= maxZ; z++) {
-            const b = world.get(keyOf(x, y, z));
-            if (b && b.userData.typeId !== 5) return true;
-          }
-        }
-      }
-      return false;
-    }
-
-    let lastTime = performance.now();
-    function animate(now) {
-      requestAnimationFrame(animate);
-      const dt = Math.min((now - lastTime) / 1000, 0.05);
-      lastTime = now;
-
-      const forward = new THREE.Vector3(-Math.sin(player.yaw), 0, -Math.cos(player.yaw));
-      const right = new THREE.Vector3(Math.cos(player.yaw), 0, -Math.sin(player.yaw));
-      const move = new THREE.Vector3();
-
-      if (keys.has("KeyW") || keys.has("ArrowUp")) move.add(forward);
-      if (keys.has("KeyS") || keys.has("ArrowDown")) move.sub(forward);
-      if (keys.has("KeyD") || keys.has("ArrowRight")) move.add(right);
-      if (keys.has("KeyA") || keys.has("ArrowLeft")) move.sub(right);
-      if (move.lengthSq() > 0) move.normalize();
-
-      const speed = 5.5;
-      player.vel.x = move.x * speed;
-      player.vel.z = move.z * speed;
-
-      if ((keys.has("Space")) && player.onGround) {
-        player.vel.y = 7.4;
-        player.onGround = false;
-      }
-
-      player.vel.y -= 19.5 * dt;
-
-      // X movement
-      const nextX = player.pos.x + player.vel.x * dt;
-      if (!collidesAt(nextX, player.pos.y - player.height, player.pos.z)) {
-        player.pos.x = nextX;
-      }
-
-      // Z movement
-      const nextZ = player.pos.z + player.vel.z * dt;
-      if (!collidesAt(player.pos.x, player.pos.y - player.height, nextZ)) {
-        player.pos.z = nextZ;
-      }
-
-      // Y movement
-      const nextFeetY = (player.pos.y - player.height) + player.vel.y * dt;
-      if (!collidesAt(player.pos.x, nextFeetY, player.pos.z)) {
-        player.pos.y = nextFeetY + player.height;
-        player.onGround = false;
-      } else {
-        if (player.vel.y < 0) player.onGround = true;
-        player.vel.y = 0;
-      }
-
-      if (player.pos.y < -8) {
-        player.pos.set(0, 9, 10);
-        player.vel.set(0, 0, 0);
-      }
-
-      camera.position.copy(player.pos);
-      const euler = new THREE.Euler(player.pitch, player.yaw, 0, "YXZ");
-      camera.quaternion.setFromEuler(euler);
-
-      renderer.render(scene, camera);
-    }
-    requestAnimationFrame(animate);
-
-    window.addEventListener("resize", () => {
-      camera.aspect = window.innerWidth / window.innerHeight;
-      camera.updateProjectionMatrix();
-      renderer.setSize(window.innerWidth, window.innerHeight);
-    });
-  </script>
-</body>
-</html>
+    const STAGES = [
+      {
+        num: 1,
+        title: "Stage 1: First Steps",
+        sky: 0x87ceeb,
+        fog: 0x87ceeb,
+        amp: 2.0,
+        waterLevel: 2,
+        trees: 3,
+        goalText: "Break 3 blocks and place 2 blocks.",
+        check: (stats) => stats.broken >= 3 && stats.placed >= 2
+      },
+      {
+        num: 2,
+        title: "Stage 2: Timber Grove",
+        sky: 0x7cc6fe,
+        fog: 0x7cc6fe,
+        amp: 2.4,
+        waterLevel: 2,
+        trees: 8,
+        goalText: "Break 5 Wood blocks (type 4) or place 4 Wood blocks.",
+        check: (stats) => stats.brokenByType[4] >= 5 || stats.placedByType[4] >= 4
+      },
